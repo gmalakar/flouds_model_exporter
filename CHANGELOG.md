@@ -6,6 +6,18 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-18
+
+### Added
+
+- `--quantize int4` (`quantize="int4"`): weight-only 4-bit quantization of the MatMul weights with onnxruntime's MatMulNBits quantizer (block 32, symmetric, accuracy level 4), written as `<name>.int4.onnx`. Activations stay float, so small decoder LLMs keep their quality; checked on onnx-community's 4-bit Qwen2.5-0.5B-Instruct, which ranks " Paris" first after "The capital of France is", where the dynamic int8 graph answers gibberish. New dependency `onnx-ir` (the quantizer imports it). The graph runs on the CPU and on CUDA (`MatMulNBits` has kernels for both). README: "Decoder LLMs and quantization", with what each type does on CPU and GPU.
+- `--quantize-replace` (`quantize_replace=True`): each quantized graph replaces the exported one under its name, and the original graph and its `_data` / `.data` file are deleted, so the folder keeps the layout of an unquantized export (a decoder LLM keeps one `model.onnx`). Needs one `--quantize` type; a failed quantization then fails the export instead of logging a warning.
+
+### Changed
+
+- `--quantize dynamic_int8` help says it quantizes activations too and is not for decoder LLMs.
+- An unknown quantization type raises `ValueError` instead of being ignored.
+
 ## [2.0.3] - 2026-11-26
 
 ### Fixed

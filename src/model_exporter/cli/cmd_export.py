@@ -121,8 +121,18 @@ def _add_export_arguments(parser):
         dest="quantize",
         type=str,
         default=None,
-        choices=["dynamic_int8", "fp16", "both"],
-        help="Optional quantization to produce post-export variants. Choices: 'dynamic_int8', 'fp16', or 'both'.",
+        choices=["dynamic_int8", "fp16", "int4", "both"],
+        help=(
+            "Optional quantization to produce post-export variants. Choices: 'dynamic_int8' (weights and "
+            "activations; not for decoder LLMs), 'fp16', 'int4' (weight-only 4-bit MatMul weights, for LLMs), "
+            "or 'both' (dynamic_int8 and fp16)."
+        ),
+    )
+    parser.add_argument(
+        "--quantize-replace",
+        dest="quantize_replace",
+        action="store_true",
+        help="Replace each exported graph with its quantized variant (one --quantize type, not 'both').",
     )
     parser.add_argument(
         "--pack-single-file",
@@ -264,6 +274,8 @@ def _validate_export_args(args, parser):
         parser.error("--no-local-prep is only valid with --model-for llm.")
     if args.model_for != "llm" and args.merge:
         parser.error("--merge is only valid with --model-for llm.")
+    if getattr(args, "quantize_replace", False) and args.quantize in (None, "both"):
+        parser.error("--quantize-replace needs one --quantize type (dynamic_int8, fp16 or int4).")
 
 
 def _execute_export_kwargs(unified_kwargs, parser):

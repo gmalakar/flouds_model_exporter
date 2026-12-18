@@ -120,6 +120,7 @@ def export(
     use_subprocess: bool | None = None,
     use_fallback_if_failed: bool = False,
     quantize: Any = False,
+    quantize_replace: bool = False,
     cleanup: bool = False,
     prune_canonical: bool = False,
     no_post_process: bool = False,
@@ -192,8 +193,11 @@ def export(
             data, a local clone with trust_remote_code), and allow the ones that
             lower precision to fp16. With use_subprocess the strategies always
             run; the flag then only allows the precision change.
-        quantize: Quantization configuration. Pass a quantization config object
-            or ``True`` to enable default quantization. ``False`` disables it.
+        quantize: Post-export quantization: ``"dynamic_int8"``, ``"fp16"``,
+            ``"int4"`` (weight-only 4-bit MatMul weights, for LLMs), a list of
+            them, ``True`` (dynamic_int8 and fp16) or ``False`` (none).
+        quantize_replace: Put each quantized graph in place of the exported
+            one (one ``quantize`` type only); failures then raise.
         cleanup: Remove extraneous ONNX files after optimization following
             prioritized cleanup rules.
         prune_canonical: Remove canonical ONNX files (e.g. ``decoder_model.onnx``)
@@ -587,7 +591,7 @@ def export(
                     logger.debug("cleanup_extraneous_onnx_files failed", exc_info=True)
 
             # Post-export quantization
-            _run_quantization_step(_output_dir, quantize, kwargs, logger)
+            _run_quantization_step(_output_dir, quantize, kwargs, logger, replace=quantize_replace)
 
             # Lift any artifacts written under temp_local into output_dir
             _lift_temp_local_artifacts(_output_dir, logger)

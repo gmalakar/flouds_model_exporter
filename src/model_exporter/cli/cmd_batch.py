@@ -282,6 +282,7 @@ def _export_config_to_argv(config):
         "use_subprocess": "--use-sub-process",
         "require_sufficient_memory": "--require-sufficient-memory",
         "log_to_file": "--log-to-file",
+        "quantize_replace": "--quantize-replace",
     }
 
     argv = []

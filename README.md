@@ -334,6 +334,45 @@ export(
 )
 ```
 
+### Decoder LLMs and quantization
+
+A merged decoder with KV cache is one graph, `model.onnx`. Quantize it to 4 bits and keep only the
+quantized graph:
+
+```python
+export(
+    model_name="Qwen/Qwen2.5-0.5B-Instruct",
+    model_for="llm",
+    merge=True,
+    quantize="int4",
+    quantize_replace=True,
+)
+# -> models/llm/Qwen2.5-0.5B-Instruct/model.onnx (MatMulNBits), no fp32 copy
+```
+
+```powershell
+flouds-export export --model-name Qwen/Qwen2.5-0.5B-Instruct --model-for llm --merge --quantize int4 --quantize-replace
+```
+
+Without `quantize_replace` each type is written beside the exported graph (`model.int4.onnx`,
+`model.dynamic-int8.onnx`, `model.fp16.onnx`), and a failed quantization only logs a warning. With
+it, use exactly one type: the quantized graph takes the original's name, the original and its
+`_data` / `.data` file are deleted, and a failure fails the export. Optimum's `ORTModelForCausalLM`
+loads a decoder folder only when it holds one graph, so use `quantize_replace` for `llm`.
+
+| Type | What it does | CPU | GPU (CUDA) | Use for |
+|------|--------------|-----|------------|---------|
+| `int4` | Weight-only 4-bit MatMul weights (onnxruntime `MatMulNBits`, block 32, symmetric); activations stay float | Yes (accuracy level 4: int8 compute) | Yes (`MatMulNBits` has a CUDA kernel; the accuracy level is ignored) | Decoder LLMs, seq2seq; MatMul weights about 1/7 of their fp32 size (embeddings stay fp32) |
+| `dynamic_int8` | Weights and activations to int8 at run time | Yes | Mostly falls back to the CPU | Encoders. **Not for decoder LLMs**: small decoders (Qwen2.5 0.5B and 1.5B) answer gibberish or ignore the prompt |
+| `fp16` | Every float tensor to fp16 | Slower than fp32 (many CPU kernels have no fp16) | Yes, the usual GPU choice | GPU deployments |
+
+Quantization runs on the CPU after the export, whatever `--device` is, so a graph quantized on a
+CPU machine can be served on a GPU and the other way round. `int4` needs the `onnx-ir` package,
+a dependency of this package (onnxruntime's quantizer imports it; with `onnxruntime-gpu` it is the
+same module). Exporting loads the full-precision model, so the export itself needs memory for the
+fp32 weights several times over (see [Memory Management](#memory-management)); for large LLMs
+export on a machine with enough RAM, or start from a published 4-bit ONNX file.
+
 ### Large model with subprocess isolation
 
 ```python
@@ -372,7 +411,8 @@ export(
 | `normalize_embeddings` | `bool` | `False` | L2-normalize before validation |
 | `skip_validator` | `bool` | `False` | Skip numeric validation |
 | `require_validator` | `bool` | `False` | Raise `ExportValidationError` if validation fails |
-| `quantize` | any | `False` | Quantization configuration |
+| `quantize` | any | `False` | Post-export quantization: `"dynamic_int8"`, `"fp16"`, `"int4"`, a list, or `True` (dynamic_int8 and fp16) |
+| `quantize_replace` | bool | `False` | The quantized graph replaces the exported one (one `quantize` type) |
 | `huggingface_hub_token` | `str` | `None` | Hugging Face auth token, used for this export only |
 | `model_folder` | `str` | last part of `model_name` | Folder name under `<onnx_path>/models/<model_for>/` |
 | `force` | `bool` | `False` | Re-export even when the expected files already exist |
@@ -440,7 +480,8 @@ All of them derive from `ExporterError`.
 | `--trust-remote-code` | `false` | Allow custom model code execution. Review the model code first. |
 | `--force` | `false` | Overwrite existing exports |
 | `--model-folder` | last part of `--model-name` | Folder name under `<onnx-path>/models/<model-for>/` |
-| `--quantize` | off | Also write quantized variants: `dynamic_int8`, `fp16`, or `both` |
+| `--quantize` | off | Also write quantized variants: `dynamic_int8` (weights and activations; not for decoder LLMs), `fp16`, `int4` (weight-only 4-bit MatMul weights, for LLMs), or `both` (dynamic_int8 and fp16) |
+| `--quantize-replace` | off | Put the quantized graph in place of the exported one (one `--quantize` type); a decoder LLM keeps one `model.onnx` |
 
 ### Optimization & Validation
 

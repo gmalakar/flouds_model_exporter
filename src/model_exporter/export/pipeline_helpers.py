@@ -609,17 +609,95 @@ def _auto_resolve_trust_remote_code(model_name: str, token: Optional[str], trust
     return False
 
 
+QUANT_TYPES = ("dynamic_int8", "fp16", "int4")
+# File suffix of each quantized variant written beside the exported graph.
+_VARIANT_SUFFIX = {"dynamic_int8": ".dynamic-int8.onnx", "fp16": ".fp16.onnx", "int4": ".int4.onnx"}
+# A protobuf file holds at most 2 GB; larger graphs keep their weights in a data file.
+_PROTOBUF_LIMIT = 2 * 1024**3 - 1
+
+
+def _quantize_types(quantize: Any) -> list[str]:
+    """The quantization types *quantize* asks for (``True``: dynamic_int8 and fp16)."""
+    if quantize is True:
+        return ["dynamic_int8", "fp16"]
+    if isinstance(quantize, str):
+        types = [quantize]
+    elif isinstance(quantize, (list, tuple, set)):
+        types = list(quantize)
+    else:
+        return []
+    types = [str(x).lower() for x in types]
+    unknown = [x for x in types if x not in QUANT_TYPES]
+    if unknown:
+        raise ValueError(f"Unknown quantization {', '.join(unknown)}; choose from {', '.join(QUANT_TYPES)}")
+    return types
+
+
+def _quantize_int4(src: str, dst: str) -> None:
+    """Weight-only 4-bit quantization of the MatMul weights (ORT MatMulNBits, block 32,
+    symmetric, int8 compute on CPU). Activations stay float, so small decoder LLMs keep
+    their quality, unlike dynamic int8."""
+    import onnx
+    from onnxruntime.quantization.matmul_nbits_quantizer import MatMulNBitsQuantizer
+
+    quantizer = MatMulNBitsQuantizer(onnx.load(src), bits=4, block_size=32, is_symmetric=True, accuracy_level=4)
+    quantizer.process()
+    model = quantizer.model.model
+    if model.ByteSize() > _PROTOBUF_LIMIT:
+        onnx.save_model(model, dst, save_as_external_data=True, all_tensors_to_one_file=True, location=os.path.basename(dst) + "_data")
+    else:
+        onnx.save_model(model, dst)
+
+
+def _quantize_fp16(src: str, dst: str) -> None:
+    import importlib
+
+    import onnx
+
+    convert = importlib.import_module("onnxconverter_common").convert_float_to_float16
+    try:
+        convert(src, dst)
+    except TypeError:
+        onnx.save(convert(src), dst)
+
+
+def _quantize_dynamic_int8(src: str, dst: str) -> None:
+    from onnxruntime.quantization import QuantType, quantize_dynamic
+
+    quantize_dynamic(src, dst, weight_type=QuantType.QInt8)
+
+
+_QUANTIZERS = {"dynamic_int8": _quantize_dynamic_int8, "fp16": _quantize_fp16, "int4": _quantize_int4}
+
+
+def _replace_graph(src: str, dst: str) -> None:
+    """Put the quantized graph *dst* in place of *src*: delete *src* and its external
+    data (``<src>_data`` / ``<src>.data``), then rename *dst* to *src*. The quantized
+    graph's own data file, if any, keeps its name (the graph refers to it by name)."""
+    for path in (src, src + "_data", src + ".data"):
+        if os.path.isfile(path):
+            os.remove(path)
+    os.replace(dst, src)
+
+
 def _run_quantization_step(
     output_dir: str,
     quantize: Any,
     kwargs: dict,
     logger: Any,
+    replace: bool = False,
 ) -> None:
     """Quantize exported ONNX files when ``quantize`` is requested.
 
-    Walks ``output_dir`` and produces dynamic-int8 and/or FP16 variants for
-    every ``.onnx`` file found. Missing optional converters (onnxruntime,
-    onnxconverter-common) are tolerated and logged as warnings.
+    Walks ``output_dir`` and writes a variant of every ``.onnx`` file found:
+    ``<name>.dynamic-int8.onnx`` (dynamic int8: weights and activations; not for decoder
+    LLMs, it wrecks their output), ``<name>.fp16.onnx`` or ``<name>.int4.onnx``
+    (weight-only 4-bit MatMul weights, for LLMs).
+
+    Without ``replace`` the variants sit beside the exported graphs and a failure is
+    logged as a warning. With ``replace`` (one type only) each quantized graph takes its
+    original's name and the original is deleted, so the folder keeps the layout of an
+    unquantized export (a decoder LLM keeps one ``model.onnx``); a failure raises.
 
     Args:
         output_dir: Directory containing exported ``.onnx`` files.
@@ -627,107 +705,41 @@ def _run_quantization_step(
             a string or list selects specific type(s). ``False`` is a no-op.
         kwargs: Export kwargs dict (checked for a ``"quantize"`` override).
         logger: Logger instance for progress and warning messages.
+        replace: Replace each exported graph with its quantized variant.
+
+    Raises:
+        ValueError: an unknown type, or ``replace`` with more than one type.
+        Exception: with ``replace``, the quantizer's error.
     """
-    try:
-        qparam = quantize if quantize is not None else kwargs.get("quantize", False)
-        qtypes: list[str] = []
-        if qparam is True:
-            qtypes = ["dynamic_int8", "fp16"]
-        elif isinstance(qparam, str):
-            qtypes = [qparam]
-        elif isinstance(qparam, (list, tuple, set)):
-            qtypes = list(qparam)
-        qtypes = [str(x).lower() for x in qtypes]
+    qparam = quantize if quantize is not None else kwargs.get("quantize", False)
+    qtypes = _quantize_types(qparam)
+    if not qtypes:
+        return
+    if replace and len(qtypes) != 1:
+        raise ValueError("quantize_replace needs exactly one quantization type")
 
-        if not qtypes:
-            return
-
-        try:
-            from onnxruntime.quantization import QuantType, quantize_dynamic
-        except Exception:
-            quantize_dynamic = None
-            QuantType = None
-
-        try:
-            import importlib
-
-            _oc = importlib.import_module("onnxconverter_common")
-            convert_float_to_float16 = getattr(_oc, "convert_float_to_float16", None)
-        except Exception:
-            convert_float_to_float16 = None
-
-        for root, _dirs, files in os.walk(output_dir):
-            for fname in files:
-                if not fname.endswith(".onnx"):
-                    continue
-                src = os.path.join(root, fname)
-
-                if "dynamic_int8" in qtypes:
-                    if quantize_dynamic is not None and QuantType is not None:
-                        try:
-                            dst = os.path.join(root, fname.replace(".onnx", ".dynamic-int8.onnx"))
-                            safe_log(
-                                logger,
-                                "info",
-                                "Quantizing (dynamic int8): %s -> %s",
-                                src,
-                                dst,
-                            )
-                            quantize_dynamic(src, dst, weight_type=QuantType.QInt8)
-                            safe_log(logger, "info", "Dynamic int8 artifact written: %s", dst)
-                        except Exception as q_e:
-                            safe_log(
-                                logger,
-                                "warning",
-                                "Dynamic quantization failed for %s: %s",
-                                src,
-                                q_e,
-                            )
-                    else:
-                        safe_log(
-                            logger,
-                            "warning",
-                            "quantize_dynamic not available; skipping dynamic_int8 for %s",
-                            src,
-                        )
-
-                if "fp16" in qtypes:
-                    if convert_float_to_float16 is not None:
-                        try:
-                            dst16 = os.path.join(root, fname.replace(".onnx", ".fp16.onnx"))
-                            safe_log(
-                                logger,
-                                "info",
-                                "Converting to FP16: %s -> %s",
-                                src,
-                                dst16,
-                            )
-                            try:
-                                convert_float_to_float16(src, dst16)
-                            except TypeError:
-                                model_proto = convert_float_to_float16(src)
-                                import onnx as _onnx_mod
-
-                                # Call save directly on the onnx module
-                                _onnx_mod.save(model_proto, dst16)
-                            safe_log(logger, "info", "FP16 artifact written: %s", dst16)
-                        except Exception as fp_e:
-                            safe_log(
-                                logger,
-                                "warning",
-                                "FP16 conversion failed for %s: %s",
-                                src,
-                                fp_e,
-                            )
-                    else:
-                        safe_log(
-                            logger,
-                            "warning",
-                            "FP16 converter not available; skipping FP16 for %s",
-                            src,
-                        )
-    except Exception:
-        safe_log(logger, "debug", "Quantization step failed", exc_info=True)
+    sources = [
+        os.path.join(root, fname)
+        for root, _dirs, files in os.walk(output_dir)
+        for fname in sorted(files)
+        if fname.endswith(".onnx") and not any(fname.endswith(s) for s in _VARIANT_SUFFIX.values())
+    ]
+    for src in sources:
+        for qtype in qtypes:
+            dst = src[: -len(".onnx")] + _VARIANT_SUFFIX[qtype]
+            safe_log(logger, "info", "Quantizing (%s): %s -> %s", qtype, src, dst)
+            try:
+                _QUANTIZERS[qtype](src, dst)
+            except Exception as exc:
+                if replace:
+                    raise
+                safe_log(logger, "warning", "%s quantization failed for %s: %s", qtype, src, exc)
+                continue
+            if replace:
+                _replace_graph(src, dst)
+                safe_log(logger, "info", "%s graph written in place of %s", qtype, src)
+            else:
+                safe_log(logger, "info", "%s artifact written: %s", qtype, dst)
 
 
 def _lift_temp_local_artifacts(output_dir: str, logger: Any) -> None:

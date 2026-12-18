@@ -73,6 +73,7 @@ class ExportConfig:
     min_free_memory_gb: float | None = None
     require_sufficient_memory: bool = False
     quantize: str | bool | None = False
+    quantize_replace: bool = False
     log_to_file: bool = False
 
     @classmethod
@@ -115,6 +116,7 @@ class ExportConfig:
             min_free_memory_gb=args.min_free_memory_gb,
             require_sufficient_memory=args.require_sufficient_memory,
             quantize=args.quantize,
+            quantize_replace=getattr(args, "quantize_replace", False),
             log_to_file=args.log_to_file,
         )
 

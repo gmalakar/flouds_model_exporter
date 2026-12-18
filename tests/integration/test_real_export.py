@@ -81,3 +81,48 @@ def test_missing_model_fails_with_a_reason(isolated_hub):
     assert len(message) > len("All export attempts failed for model hf-internal-testing/this-model-does-not-exist-flouds"), "the reason is missing"
     # A failed export leaves no half-written model directory behind.
     assert not (isolated_hub / "onnx" / "models" / "fe" / "this-model-does-not-exist-flouds" / "model.onnx").exists()
+
+
+TINY_DECODER = "hf-internal-testing/tiny-random-LlamaForCausalLM"
+
+
+def test_tiny_decoder_exports_as_one_int4_graph(isolated_hub):
+    """2.1.0: a merged decoder quantized to weight-only 4-bit in place keeps one
+    model.onnx that runs with its KV cache inputs (CPU; MatMulNBits also has CUDA kernels)."""
+    import numpy
+    import onnx
+    import onnxruntime
+
+    from model_exporter import export
+
+    output = Path(
+        export(
+            model_name=TINY_DECODER,
+            model_for="llm",
+            onnx_path=str(isolated_hub / "onnx"),
+            merge=True,
+            quantize="int4",
+            quantize_replace=True,
+            skip_validator=True,
+            force=True,
+        )
+    )
+
+    assert sorted(p.name for p in output.glob("*.onnx")) == ["model.onnx"]
+    assert not list(output.glob("*.int4.onnx")) and not list(output.glob("*_data"))
+    ops = [node.op_type for node in onnx.load(str(output / "model.onnx")).graph.node]
+    assert "MatMulNBits" in ops
+
+    session = onnxruntime.InferenceSession(str(output / "model.onnx"), providers=["CPUExecutionProvider"])
+    feed = {}
+    for item in session.get_inputs():
+        if item.name.startswith("past_key_values"):
+            # [batch, heads, past length, head size]: an empty cache for the first step
+            feed[item.name] = numpy.zeros((1, item.shape[1], 0, item.shape[3]), dtype=numpy.float32)
+        elif item.name == "position_ids":
+            feed[item.name] = numpy.arange(4, dtype=numpy.int64)[None, :]
+        else:
+            feed[item.name] = numpy.ones((1, 4), dtype=numpy.int64)
+    logits = session.run(["logits"], feed)[0]
+    assert logits.shape[:2] == (1, 4)
+    assert numpy.isfinite(logits).all()

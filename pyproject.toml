@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "flouds-model-exporter"
-version = "2.0.3"
+version = "2.1.0"
 description = "Flouds Model Exporter: ONNX export and optimization utilities"
 readme = { file = "README.md", content-type = "text/markdown" }
 keywords = ["onnx", "export", "huggingface", "optimum", "model-export"]
@@ -28,6 +28,8 @@ dependencies = [
 	"transformers>=4.44.0,<4.58.0",
 	"onnx>=1.16.1,<2",
 	"onnxruntime>=1.20.1",
+	# int4 quantization: onnxruntime's MatMulNBits quantizer imports onnx_ir.
+	"onnx-ir>=1.0,<2",
 	"optimum>=1.22.0",
 	"optimum-onnx[onnxruntime]>=0.1.0",
 	"numpy>=1.26.4,<3",

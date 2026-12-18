@@ -596,3 +596,41 @@ def test_invalid_optimization_levels_are_rejected(cli_module, argv):
         module.main(argv)
 
     assert captured["calls"] == []
+
+
+def test_export_subcommand_forwards_int4_with_replace(cli_module):
+    module, captured = cli_module
+
+    module.main(
+        [
+            "export",
+            "--model-name",
+            "Qwen/Qwen2.5-0.5B-Instruct",
+            "--model-for",
+            "llm",
+            "--quantize",
+            "int4",
+            "--quantize-replace",
+        ]
+    )
+
+    assert captured["quantize"] == "int4"
+    assert captured["quantize_replace"] is True
+
+
+def test_export_subcommand_refuses_replace_without_one_type(cli_module):
+    module, _captured = cli_module
+
+    with pytest.raises(SystemExit):
+        module.main(
+            [
+                "export",
+                "--model-name",
+                "Qwen/Qwen2.5-0.5B-Instruct",
+                "--model-for",
+                "llm",
+                "--quantize",
+                "both",
+                "--quantize-replace",
+            ]
+        )
