@@ -110,6 +110,8 @@ def test_tiny_decoder_exports_as_one_int4_graph(isolated_hub):
 
     assert sorted(p.name for p in output.glob("*.onnx")) == ["model.onnx"]
     assert not list(output.glob("*.int4.onnx")) and not list(output.glob("*_data"))
+    # 2.1.1: the tokenizer is saved (fast one; the slow LlamaTokenizer needs sentencepiece)
+    assert (output / "tokenizer.json").is_file()
     ops = [node.op_type for node in onnx.load(str(output / "model.onnx")).graph.node]
     assert "MatMulNBits" in ops
 

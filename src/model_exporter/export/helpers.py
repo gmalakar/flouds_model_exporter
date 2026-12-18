@@ -1008,15 +1008,26 @@ def prepare_local_model_dir(
             # original model_name if that fails.
             trc_for_tok = trust_remote_code or used_local_snapshot
             tok = None
-            try:
-                tok = AutoTokenizer.from_pretrained(dest_dir, use_fast=False, trust_remote_code=trc_for_tok)  # nosec B615 - local path
-            except Exception:
-                tok = AutoTokenizer.from_pretrained(
-                    model_name,
-                    revision=revision,
-                    use_fast=False,
-                    trust_remote_code=trc_for_tok,
-                )
+            # The fast tokenizer (tokenizer.json) first: the slow classes of Llama,
+            # Mistral, Gemma and others need sentencepiece, which is not a dependency.
+            attempts: list[tuple[str, dict[str, Any]]] = [
+                (dest_dir, {}),
+                (model_name, {"revision": revision}),
+            ]
+            errors: list[str] = []
+            for use_fast in (True, False):
+                for source, extra in attempts:
+                    try:
+                        tok = AutoTokenizer.from_pretrained(
+                            source, use_fast=use_fast, trust_remote_code=trc_for_tok, **extra
+                        )  # nosec B615 - local path or pinned revision
+                        break
+                    except Exception as tok_e:
+                        errors.append(f"{source} (use_fast={use_fast}): {tok_e}")
+                if tok is not None:
+                    break
+            if tok is None and errors:
+                raise RuntimeError("; ".join(errors[-2:]))
             if tok is not None:
                 tok.save_pretrained(dest_dir)
                 logger.info("Saved tokenizer to %s", dest_dir)

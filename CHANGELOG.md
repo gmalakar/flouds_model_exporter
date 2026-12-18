@@ -6,6 +6,12 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-18
+
+### Fixed
+
+- LLM local preparation saves the fast tokenizer (`tokenizer.json`) first and the slow one only when no fast one loads. It asked for the slow one only, which for Llama, Mistral, Gemma and similar models needs `sentencepiece` (not a dependency): the save failed with a warning and the exported decoder had no tokenizer, so it could not generate. The integration test of an int4 decoder export now checks for `tokenizer.json`.
+
 ## [2.1.0] - 2026-12-18
 
 ### Added

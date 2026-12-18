@@ -66,6 +66,29 @@ def test_prepare_local_model_dir_pins_model_and_tokenizer(monkeypatch, tmp_path)
     assert [kw["revision"] for kw in _hub_calls(tokenizer_loader, "org/model")] == [REVISION]
 
 
+def test_prepare_local_model_dir_prefers_the_fast_tokenizer(monkeypatch, tmp_path):
+    """2.1.1: the slow tokenizer of Llama-like models needs sentencepiece (not a
+    dependency); the fast one is tried first, the slow one only if no fast one loads."""
+    from model_exporter.export import helpers
+
+    dest = str(tmp_path / "prep")
+    tokenizer = MagicMock()
+
+    class _FastOnly(_Recorder):
+        def __call__(self, source: Any, *args: Any, **kwargs: Any) -> Any:
+            self.calls.append((source, kwargs))
+            if source == dest or not kwargs.get("use_fast"):
+                raise OSError("no fast tokenizer here / sentencepiece missing")
+            return tokenizer
+
+    tokenizer_loader = _FastOnly()
+    _fake_transformers(monkeypatch, AutoModelForCausalLM=_Recorder(), AutoTokenizer=tokenizer_loader)
+
+    assert helpers.prepare_local_model_dir("org/model", dest, False, LOG, revision=REVISION) is True
+    assert [(src, kw["use_fast"]) for src, kw in tokenizer_loader.calls] == [(dest, True), ("org/model", True)]
+    tokenizer.save_pretrained.assert_called_once_with(dest)
+
+
 def test_prepare_local_model_dir_pins_the_snapshot_download(monkeypatch, tmp_path):
     from model_exporter.export import helpers
 
