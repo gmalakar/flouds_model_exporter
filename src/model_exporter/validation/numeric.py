@@ -35,17 +35,19 @@ ort: Any = None
 torch: Any = None
 AutoModel: Any = None
 AutoModelForSequenceClassification: Any = None
+AutoModelForTokenClassification: Any = None
 AutoTokenizer: Any = None
 
 
 def _ensure_runtime_dependencies() -> None:
     """Import heavyweight validation dependencies only when validation runs."""
-    global AutoModel, AutoModelForSequenceClassification, AutoTokenizer, ort, torch
+    global AutoModel, AutoModelForSequenceClassification, AutoModelForTokenClassification, AutoTokenizer, ort, torch
     if (
         ort is not None
         and torch is not None
         and AutoModel is not None
         and AutoModelForSequenceClassification is not None
+        and AutoModelForTokenClassification is not None
         and AutoTokenizer is not None
     ):
         return
@@ -54,6 +56,7 @@ def _ensure_runtime_dependencies() -> None:
         import torch as _torch  # noqa: E402
         from transformers import AutoModel as _AutoModel  # noqa: E402
         from transformers import AutoModelForSequenceClassification as _AutoModelForSequenceClassification  # noqa: E402
+        from transformers import AutoModelForTokenClassification as _AutoModelForTokenClassification  # noqa: E402
         from transformers import AutoTokenizer as _AutoTokenizer  # noqa: E402
     except Exception as exc:
         print("Missing required packages. Install the onnx loader requirements:")
@@ -64,6 +67,7 @@ def _ensure_runtime_dependencies() -> None:
     torch = _torch
     AutoModel = _AutoModel
     AutoModelForSequenceClassification = _AutoModelForSequenceClassification
+    AutoModelForTokenClassification = _AutoModelForTokenClassification
     AutoTokenizer = _AutoTokenizer
 
 
@@ -166,6 +170,21 @@ def _to_numpy(v: Any) -> Any:
         v = v.astype(np.float32)
 
     return v
+
+
+def _is_token_classifier(model_id: str, revision: str | None = None, trust_remote_code: bool = False) -> bool:
+    """Whether the model's config names a token classification head.
+
+    Loading such a model with a sequence classification head gives random weights, so the
+    numeric comparison would fail for a correct export.
+    """
+    try:
+        from transformers import AutoConfig
+
+        config = AutoConfig.from_pretrained(str(model_id), revision=revision, trust_remote_code=trust_remote_code)
+    except Exception:
+        return False
+    return any(str(name).endswith("ForTokenClassification") for name in (getattr(config, "architectures", None) or []))
 
 
 def _load_pooling_config(model_id: str, revision: str | None = None) -> Dict[str, Any]:
@@ -503,8 +522,14 @@ def main(argv: List[str] | None = None) -> int:
 
     output_names = [o.name for o in sess.get_outputs()]
     prefer_logits = _output_names_include_logits(output_names)
-    reference_loader = AutoModelForSequenceClassification if prefer_logits else AutoModel
-    reference_kind = "sequence-classification" if prefer_logits else "base"
+    reference_loader = AutoModel
+    reference_kind = "base"
+    if prefer_logits and _is_token_classifier(reference_model, revision, args.trust_remote_code):
+        reference_loader = AutoModelForTokenClassification
+        reference_kind = "token-classification"
+    elif prefer_logits:
+        reference_loader = AutoModelForSequenceClassification
+        reference_kind = "sequence-classification"
 
     print(f"Loading reference PyTorch {reference_kind} model `{reference_model}` (this may download files)...")
     try:
@@ -512,7 +537,7 @@ def main(argv: List[str] | None = None) -> int:
     except Exception as exc:
         if not prefer_logits:
             raise
-        print("Could not load sequence-classification reference model; " f"falling back to base AutoModel: {exc}")
+        print(f"Could not load {reference_kind} reference model; falling back to base AutoModel: {exc}")
         prefer_logits = False
         ref_model = AutoModel.from_pretrained(reference_model, revision=revision, trust_remote_code=args.trust_remote_code)
     ref_model.to(device)

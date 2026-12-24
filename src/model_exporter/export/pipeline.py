@@ -145,6 +145,8 @@ def export(
             - ``"fe"`` - feature extraction / sentence embeddings (default)
             - ``"s2s"`` - seq2seq (T5, BART, mT5, etc.)
             - ``"ranker"`` - cross-encoder / ranking
+            - ``"sc"`` - text classification (one label set per text or text pair)
+            - ``"tc"`` - token classification (one tag per token, e.g. entities)
             - ``"llm"`` - causal language model (GPT-2, LLaMA, etc.)
 
         optimize: Run ONNX Runtime graph optimizations after export.

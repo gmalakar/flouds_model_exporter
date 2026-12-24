@@ -17,6 +17,8 @@ MODEL_FOR_DEFAULTS: dict[str, dict[str, str]] = {
     "s2s": {"task": "seq2seq-lm", "library": "transformers"},
     "llm": {"task": "text-generation-with-past", "library": "transformers"},
     "ranker": {"task": "sequence-classification", "library": "transformers"},
+    "sc": {"task": "text-classification", "library": "transformers"},
+    "tc": {"task": "token-classification", "library": "transformers"},
     "vision": {"task": "feature-extraction", "library": "transformers"},
     "clip": {"task": "feature-extraction", "library": "transformers"},
     "vlm": {"task": "text-generation-with-past", "library": "transformers"},

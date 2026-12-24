@@ -176,6 +176,8 @@ VLM, and multimodal workloads.
 |---|---|---|
 | `fe` | Embedding / feature extraction | `feature-extraction` |
 | `ranker` | Cross-encoder rerankers | `sequence-classification` |
+| `sc` | Text classifiers (intent, toxicity, NLI / zero-shot) | `text-classification` |
+| `tc` | Token classifiers (named entities, PII) | `token-classification` |
 | `s2s` | Seq2seq encoders/decoders | `seq2seq-lm` |
 | `llm` | Causal LLMs | `text-generation-with-past` |
 | `vision` | Vision encoders | `feature-extraction` |
@@ -392,8 +394,8 @@ export(
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `model_name` | `str` | required | HuggingFace model ID or local path |
-| `model_for` | `str` | `"fe"` | `fe`, `s2s`, `llm`, `ranker`, `vision`, `clip`, `vlm`, `multimodal` |
-| `task` | `str` | auto | Defaults from `model_for`: `feature-extraction`, `seq2seq-lm`, `text-generation-with-past`, or `sequence-classification` |
+| `model_for` | `str` | `"fe"` | `fe`, `s2s`, `llm`, `ranker`, `sc`, `tc`, `vision`, `clip`, `vlm`, `multimodal` |
+| `task` | `str` | auto | Defaults from `model_for`: `feature-extraction`, `seq2seq-lm`, `text-generation-with-past`, `sequence-classification`, `text-classification` or `token-classification` |
 | `onnx_path` | `str` | `"onnx"` | Output root; the model is written to `<onnx_path>/models/<model_for>/<folder>/`. Falls back to the `ONNX_PATH` environment variable |
 | `optimize` | `bool` | `False` | Run ONNX optimizer after export |
 | `optimization_level` | `int` | `99` | ORT optimization level (`0`, `1`, `2`, or `99`) |
@@ -462,7 +464,7 @@ All of them derive from `ExporterError`.
 | Parameter | Values | Description |
 |-----------|--------|-------------|
 | `--model-name` | `str` | HuggingFace model ID or local path |
-| `--model-for` | `fe`, `s2s`, `ranker`, `llm`, `vision`, `clip`, `vlm`, `multimodal` | Model type. Also supplies default `--task` and `--library` when omitted |
+| `--model-for` | `fe`, `s2s`, `ranker`, `sc`, `tc`, `llm`, `vision`, `clip`, `vlm`, `multimodal` | Model type. Also supplies default `--task` and `--library` when omitted |
 | `--task` | `str` | Optional export task override |
 | `--framework` | `pt`, `tf` | Framework: PyTorch or TensorFlow |
 | `--device` | `cpu`, `cuda` | Target device |

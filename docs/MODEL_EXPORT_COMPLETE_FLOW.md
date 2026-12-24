@@ -82,6 +82,8 @@ src/model_exporter/
 | Embeddings / feature extraction | `fe` | `feature-extraction` |
 | Seq2seq encoder-decoder | `s2s` | `seq2seq-lm` |
 | Cross-encoder / ranking | `ranker` | `sequence-classification` |
+| Text classifier | `sc` | `text-classification` |
+| Token classifier (entities) | `tc` | `token-classification` |
 | Decoder-only LLM | `llm` | `text-generation-with-past` |
 | Vision encoder | `vision` | `feature-extraction` |
 | CLIP-style dual encoder | `clip` | `feature-extraction` |
@@ -154,6 +156,8 @@ onnx/models/
 +-- fe/
 +-- s2s/
 +-- ranker/
++-- sc/
++-- tc/
 +-- llm/
 ```
 

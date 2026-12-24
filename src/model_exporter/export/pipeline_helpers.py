@@ -73,7 +73,7 @@ def _auto_enable_use_cache(model_name: str, model_for: str, task: str | None, re
 
     Priority:
     1. Caller flag
-    2. model_for classification (fe, s2s, llm, ranker)
+    2. model_for classification (fe, s2s, llm, ranker, sc, tc)
     3. Task name (e.g., text-generation-with-past)
     4. HF config inspection
     5. Fallback
@@ -88,6 +88,10 @@ def _auto_enable_use_cache(model_name: str, model_for: str, task: str | None, re
             model_name,
             "ranking (cross-encoder)",
         )
+        return False
+
+    if mf in {"sc", "tc"}:
+        logger.info("Model %s is a classifier (%s); disabling use_cache", model_name, model_for)
         return False
 
     if mf in {"fe"}:

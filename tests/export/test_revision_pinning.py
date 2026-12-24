@@ -121,7 +121,7 @@ def test_use_cache_detection_reads_the_pinned_config(monkeypatch):
     config_loader = _Recorder(result=types.SimpleNamespace(is_encoder_decoder=False, use_cache=False, model_type="bert"))
     _fake_transformers(monkeypatch, AutoConfig=config_loader)
 
-    pipeline_helpers._resolve_use_cache("org/model", "sc", None, LOG, revision=REVISION)
+    pipeline_helpers._resolve_use_cache("org/model", "vision", None, LOG, revision=REVISION)
 
     assert [kw["revision"] for kw in _hub_calls(config_loader, "org/model")] == [REVISION]
 

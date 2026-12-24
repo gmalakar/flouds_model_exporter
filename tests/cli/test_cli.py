@@ -462,7 +462,7 @@ def test_optimize_subcommand_forwards_to_optimizer(cli_module):
     }
 
 
-def test_optimize_subcommand_rejects_removed_sc_model_for(cli_module):
+def test_optimize_subcommand_rejects_an_unknown_model_for(cli_module):
     module, captured = cli_module
 
     with pytest.raises(SystemExit):
@@ -472,7 +472,7 @@ def test_optimize_subcommand_rejects_removed_sc_model_for(cli_module):
                 "--model-dir",
                 "onnx/models/ranker/test-model",
                 "--model-for",
-                "sc",
+                "classifier",
             ]
         )
 
@@ -519,7 +519,7 @@ def test_unknown_model_for_is_rejected_with_clear_error(cli_module, capsys):
                 "--model-name",
                 "test-model",
                 "--model-for",
-                "sc",
+                "classifier",
             ]
         )
 

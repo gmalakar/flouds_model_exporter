@@ -6,6 +6,16 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-23
+
+### Added
+
+- `--model-for sc` and `--model-for tc`: text classifiers (default task `text-classification`) and token classifiers (`token-classification`), written under `models/sc/` and `models/tc/`. They export without a KV cache, like `ranker`.
+
+### Fixed
+
+- Numeric validation loads the reference of a token classifier with its own head. It used a sequence classification head with random weights, so a correct export would not match.
+
 ## [2.1.1] - 2026-12-18
 
 ### Fixed

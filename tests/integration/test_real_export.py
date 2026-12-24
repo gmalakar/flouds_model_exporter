@@ -58,6 +58,29 @@ def test_tiny_model_exports_and_runs(isolated_hub, use_subprocess):
     assert not list((isolated_hub / "hf_home").glob("token")) and not list((isolated_hub / "hf_home").glob("stored_tokens"))
 
 
+@pytest.mark.parametrize(
+    ("model_for", "model", "rank"),
+    [
+        ("sc", "hf-internal-testing/tiny-random-BertForSequenceClassification", 2),
+        ("tc", "hf-internal-testing/tiny-random-BertForTokenClassification", 3),
+    ],
+)
+def test_classifiers_export_with_their_logits(isolated_hub, model_for, model, rank):
+    import numpy
+    import onnxruntime
+
+    from model_exporter import export
+
+    output = Path(export(model_name=model, model_for=model_for, onnx_path=str(isolated_hub / "onnx"), force=True))
+
+    assert output.parent == isolated_hub / "onnx" / "models" / model_for
+    session = onnxruntime.InferenceSession(str(output / "model.onnx"), providers=["CPUExecutionProvider"])
+    assert [item.name for item in session.get_outputs()] == ["logits"]
+    feed = {item.name: numpy.ones((2, 5), dtype=numpy.int64) for item in session.get_inputs()}
+    logits = session.run(None, feed)[0]
+    assert logits.ndim == rank and logits.shape[0] == 2
+
+
 def test_existing_export_is_reused_without_force(isolated_hub):
     from model_exporter import export
 

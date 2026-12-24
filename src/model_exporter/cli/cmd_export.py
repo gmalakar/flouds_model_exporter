@@ -47,7 +47,8 @@ def _add_export_arguments(parser):
         default="fe",
         help=(
             "Model purpose: 'fe' (feature-extraction), 's2s' (seq2seq-lm),"
-            " 'ranker' (cross-encoder/ranking), 'llm' (causal-lm),"
+            " 'ranker' (cross-encoder/ranking), 'sc' (text classification),"
+            " 'tc' (token classification), 'llm' (causal-lm),"
             " 'vision' (vision encoder), 'clip' (CLIP),"
             " 'vlm' (vision-language model), or 'multimodal'. "
             "Defaults task/library based on this value. (default: fe)"
